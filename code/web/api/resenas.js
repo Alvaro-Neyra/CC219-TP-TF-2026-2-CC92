@@ -126,7 +126,6 @@ export default async function handler(peticion, respuesta) {
   }
 
   const { hotel = 'marriott-lima', hotelId } = peticion.query;
-  // limpiar espacios en blanco, comillas accidentales y saltos de linea
   let claveApi = (process.env.STAYAPI_KEY || '').trim();
   if (claveApi.startsWith('"') && claveApi.endsWith('"')) {
     claveApi = claveApi.slice(1, -1).trim();
@@ -135,12 +134,11 @@ export default async function handler(peticion, respuesta) {
   }
 
   const config = HOTELES_CONFIG[hotel] || HOTELES_CONFIG['marriott-lima'];
-  let errorDetallado = null;
+  let diagnostico = null;
 
   if (claveApi) {
     let idParaConsultar = hotelId;
 
-    // 1. si no se especifico id, intentar resolverlo mediante meta/search de stayapi
     if (!idParaConsultar) {
       try {
         const urlMeta = `${STAYAPI_URL_SEARCH}?hotel_name=${encodeURIComponent(config.nombre)}&location=${encodeURIComponent(config.ubicacion)}`;
@@ -169,7 +167,6 @@ export default async function handler(peticion, respuesta) {
       idParaConsultar = config.idPorDefecto;
     }
 
-    // 2. invocar el endpoint oficial de reviews de StayAPI
     const urlReviews = `${STAYAPI_URL_REVIEWS}?hotel_id=${encodeURIComponent(idParaConsultar)}&page=1&per_page=20`;
 
     try {
@@ -183,17 +180,34 @@ export default async function handler(peticion, respuesta) {
 
       if (respReviews.ok) {
         const cuerpo = await respReviews.json();
-        const listaCruda = cuerpo?.data?.reviews || cuerpo?.reviews || cuerpo?.data || [];
+        
+        // buscar array en data.reviews, reviews, data o items
+        const listaCruda = cuerpo?.data?.reviews 
+          || cuerpo?.reviews 
+          || (Array.isArray(cuerpo?.data) ? cuerpo.data : null)
+          || cuerpo?.data?.items 
+          || cuerpo?.items 
+          || [];
 
         if (Array.isArray(listaCruda) && listaCruda.length > 0) {
-          const resenasFormateadas = listaCruda.map((r, i) => ({
-            id: r.id || `live-${i}`,
-            autor: r.author || r.reviewer_name || 'Viajero Booking.com',
-            fecha: r.date || r.review_date || new Date().toISOString().split('T')[0],
-            calificacion: r.rating || r.score || 8.0,
-            titulo: r.title || r.headline || '',
-            texto: r.text || r.content || r.review_text || r.comments || ''
-          })).filter(x => x.texto && x.texto.trim().length > 10);
+          const resenasFormateadas = listaCruda.map((r, i) => {
+            // en booking.com a veces el texto viene dividido en positive_text y negative_text
+            let textoCombinado = r.text || r.content || r.review_text || r.comments || '';
+            if (!textoCombinado && (r.positive_text || r.negative_text)) {
+              textoCombinado = [r.positive_text, r.negative_text].filter(Boolean).join('. ');
+            } else if (!textoCombinado && (r.pros || r.cons)) {
+              textoCombinado = [r.pros, r.cons].filter(Boolean).join('. ');
+            }
+
+            return {
+              id: r.id || `live-${i}`,
+              autor: r.author || r.reviewer_name || r.reviewerName || 'Viajero Booking.com',
+              fecha: r.date || r.review_date || r.created_at || new Date().toISOString().split('T')[0],
+              calificacion: r.rating || r.score || r.reviewer_score || 8.0,
+              titulo: r.title || r.headline || '',
+              texto: textoCombinado
+            };
+          }).filter(x => x.texto && x.texto.trim().length > 5);
 
           if (resenasFormateadas.length > 0) {
             return respuesta.status(200).json({
@@ -205,18 +219,22 @@ export default async function handler(peticion, respuesta) {
               aviso: `En vivo con StayAPI (${resenasFormateadas.length} reseñas recuperadas directamente de Booking.com).`,
               resenas: resenasFormateadas
             });
+          } else {
+            diagnostico = `Se recibieron ${listaCruda.length} elementos pero sin campo 'text', 'positive_text' o 'pros'. Claves: ${Object.keys(listaCruda[0] || {}).join(', ')}`;
           }
+        } else {
+          // informar las claves principales del json devuelto para inspeccion
+          diagnostico = `Respuesta 200 sin lista de reviews. Claves: ${Object.keys(cuerpo || {}).join(', ')}`;
         }
       } else {
         const textoError = await respReviews.text().catch(() => '');
-        errorDetallado = `StayAPI HTTP ${respReviews.status}: ${textoError.substring(0, 120)}`;
+        diagnostico = `HTTP ${respReviews.status}: ${textoError.substring(0, 100)}`;
       }
     } catch (errReq) {
-      errorDetallado = errReq.message;
+      diagnostico = errReq.message;
     }
   }
 
-  // fallback representativo validado
   const datosRespaldo = RESENAS_RESPALDO[hotel] || RESENAS_RESPALDO['marriott-lima'];
 
   return respuesta.status(200).json({
@@ -226,7 +244,7 @@ export default async function handler(peticion, respuesta) {
     ciudad: datosRespaldo.ciudad,
     total: datosRespaldo.resenas.length,
     aviso: claveApi
-      ? `Aviso StayAPI (${errorDetallado || 'sin registros'}); se activó el catálogo validado de Booking.com.`
+      ? `Aviso StayAPI (${diagnostico || 'sin registros'}); se activó el catálogo validado de Booking.com.`
       : 'Modo demostración. Define STAYAPI_KEY en Vercel para invocar StayAPI en vivo.',
     resenas: datosRespaldo.resenas
   });
