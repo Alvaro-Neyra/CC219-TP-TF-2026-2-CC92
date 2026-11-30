@@ -337,6 +337,68 @@
   border: 1px solid #fecaca;
 }
 
+/* seccion semantica word2vec */
+.seccion-semantica {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--color-borde);
+}
+
+.encabezado-semantica {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.encabezado-semantica h4 {
+  font-size: 0.95rem;
+  color: var(--color-texto-principal);
+}
+
+.badge-w2v-estado {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background-color: #e2e8f0;
+  color: #334155;
+}
+
+.badge-w2v-estado.w2v-positiva {
+  background-color: var(--color-exito-fondo);
+  color: #065f46;
+}
+
+.badge-w2v-estado.w2v-neutral {
+  background-color: #fef3c7;
+  color: #92400e;
+}
+
+.badge-w2v-estado.w2v-negativa {
+  background-color: var(--color-peligro-fondo);
+  color: #991b1b;
+}
+
+.contenedor-chips-semanticos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.chip-semantico {
+  padding: 4px 10px;
+  border-radius: var(--radio-borde-sm);
+  font-size: 0.8rem;
+  font-weight: 600;
+  background-color: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+}
+
 /* contenedores para graficos de chart.js */
 .tarjeta-grafico {
   background-color: var(--color-superficie);

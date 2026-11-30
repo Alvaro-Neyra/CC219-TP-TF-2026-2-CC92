@@ -5,6 +5,8 @@ export class ClasificadorTexto {
     this.vocabulario = datosModelo.vocabulario;
     this.idf = datosModelo.idf;
     this.pesosPolaridad = datosModelo.pesos_polaridad;
+    this.pesosPolaridadEmb = datosModelo.pesos_polaridad_emb || null;
+    this.embeddingsW2v = datosModelo.embeddings_w2v || null;
     this.pesosCriticidad = datosModelo.pesos_criticidad;
     this.patronesAspectos = datosModelo.patrones_aspectos;
 
@@ -136,6 +138,132 @@ export class ClasificadorTexto {
     return {
       polaridad: resultadoPolaridad,
       criticidad: resultadoCriticidad
+    };
+  }
+
+  // indica si el json cargado incluye la matriz de embeddings word2vec
+  tieneEmbeddingsDisponibles() {
+    return Boolean(
+      this.embeddingsW2v &&
+      this.embeddingsW2v.vectores &&
+      this.pesosPolaridadEmb
+    );
+  }
+
+  // promedia los vectores densos word2vec de las palabras reconocidas en la resena
+  vectorizarEmbeddings(tokens) {
+    if (!this.tieneEmbeddingsDisponibles()) {
+      return { vector: null, palabrasReconocidas: [] };
+    }
+
+    const dimension = this.embeddingsW2v.dimension || 100;
+    const vectoresDict = this.embeddingsW2v.vectores;
+    const suma = new Array(dimension).fill(0);
+    const palabrasReconocidas = [];
+
+    tokens.forEach(token => {
+      const vec = vectoresDict[token];
+      if (vec) {
+        palabrasReconocidas.push(token);
+        for (let i = 0; i < dimension; i++) {
+          suma[i] += vec[i];
+        }
+      }
+    });
+
+    if (palabrasReconocidas.length === 0) {
+      return { vector: null, palabrasReconocidas: [] };
+    }
+
+    const promedio = suma.map(v => v / palabrasReconocidas.length);
+    return { vector: promedio, palabrasReconocidas };
+  }
+
+  // clasifica la polaridad sobre el vector denso word2vec usando regresion logistica l2
+  predecirEmbeddings(vectorDenso) {
+    if (!vectorDenso || !this.pesosPolaridadEmb) {
+      return null;
+    }
+
+    const { clases, interceptos, coeficientes } = this.pesosPolaridadEmb;
+    const logits = clases.map((nombreClase, idxClase) => {
+      let acumulador = interceptos[idxClase] || 0;
+      const pesosClase = coeficientes[nombreClase];
+      for (let i = 0; i < vectorDenso.length; i++) {
+        acumulador += vectorDenso[i] * pesosClase[i];
+      }
+      return acumulador;
+    });
+
+    const probabilidades = this.calcularSoftmax(logits);
+    let indiceGanador = 0;
+    let maximaProb = probabilidades[0];
+    probabilidades.forEach((prob, idx) => {
+      if (prob > maximaProb) {
+        maximaProb = prob;
+        indiceGanador = idx;
+      }
+    });
+
+    return {
+      claseGanadora: clases[indiceGanador],
+      confianzaPorcentaje: Math.round(maximaProb * 100)
+    };
+  }
+
+  // calcula similitud coseno entre dos vectores densos de igual dimension
+  calcularSimilitudCoseno(vecA, vecB) {
+    let producto = 0;
+    let normaA = 0;
+    let normaB = 0;
+    for (let i = 0; i < vecA.length; i++) {
+      producto += vecA[i] * vecB[i];
+      normaA += vecA[i] * vecA[i];
+      normaB += vecB[i] * vecB[i];
+    }
+    const denominador = Math.sqrt(normaA) * Math.sqrt(normaB);
+    return denominador > 0 ? producto / denominador : 0;
+  }
+
+  // evalua afinidad semantica de la resena frente a conceptos ancla del dominio hotelero
+  analizarSemanticamente(tokens) {
+    if (!this.tieneEmbeddingsDisponibles()) {
+      return { disponible: false };
+    }
+
+    const { vector, palabrasReconocidas } = this.vectorizarEmbeddings(tokens);
+    if (!vector) {
+      return { disponible: true, sinCobertura: true, conceptos: [], prediccion: null };
+    }
+
+    const anclasDominio = [
+      { termino: 'dirty', etiqueta: 'Suciedad / Higiene' },
+      { termino: 'clean', etiqueta: 'Limpieza / Pulcritud' },
+      { termino: 'noise', etiqueta: 'Ruido / Descanso' },
+      { termino: 'staff', etiqueta: 'Trato del Personal' },
+      { termino: 'breakfast', etiqueta: 'Desayuno / Cocina' },
+      { termino: 'location', etiqueta: 'Ubicación / Entorno' },
+      { termino: 'comfortable', etiqueta: 'Confort de Habitación' },
+      { termino: 'terrible', etiqueta: 'Insatisfacción Severa' }
+    ];
+
+    const vectoresDict = this.embeddingsW2v.vectores;
+    const conceptos = anclasDominio
+      .filter(ancla => Boolean(vectoresDict[ancla.termino]))
+      .map(ancla => ({
+        termino: ancla.termino,
+        etiqueta: ancla.etiqueta,
+        similitud: this.calcularSimilitudCoseno(vector, vectoresDict[ancla.termino])
+      }))
+      .sort((a, b) => b.similitud - a.similitud)
+      .slice(0, 4);
+
+    return {
+      disponible: true,
+      sinCobertura: false,
+      palabrasReconocidas: [...new Set(palabrasReconocidas)].slice(0, 8),
+      prediccion: this.predecirEmbeddings(vector),
+      conceptos
     };
   }
 }

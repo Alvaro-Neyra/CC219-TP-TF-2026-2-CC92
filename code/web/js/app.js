@@ -119,17 +119,19 @@ class AplicacionAnalisis {
     // 3. inferencia de polaridad y nivel de criticidad calibrada
     const resultadoInferencia = this.clasificador.clasificar(vectorDisperso, aspectosDetectados);
 
-    // 4. extraccion de explicabilidad paramétrica
+    // 4. extraccion de explicabilidad paramétrica y analisis semantico word2vec
     const factoresExplicativos = this.explicabilidad.obtenerTerminosDeterminantes(
       vectorDisperso,
       resultadoInferencia.polaridad.claseGanadora
     );
+    const analisisSemantico = this.clasificador.analizarSemanticamente(ngramas.unigramas);
 
     // 5. actualizacion de tarjetas en la interfaz de usuario
     this.actualizarTarjetaPolaridad(resultadoInferencia.polaridad);
     this.actualizarTarjetaCriticidad(resultadoInferencia.criticidad);
     this.actualizarAspectosOperativos(aspectosDetectados);
     this.actualizarFactoresExplicabilidad(factoresExplicativos);
+    this.actualizarSeccionSemantica(analisisSemantico);
     this.inicializarLucideIconos();
   }
 
@@ -226,6 +228,41 @@ class AplicacionAnalisis {
       chip.className = `chip-xai ${esPositivo ? 'chip-favorable' : 'chip-desfavorable'}`;
       chip.textContent = `${item.termino} (${item.impacto > 0 ? '+' : ''}${item.impacto})`;
       contenedorXai.appendChild(chip);
+    });
+  }
+
+  // muestra el veredicto paralelo con word2vec y afinidad semantica coseno
+  actualizarSeccionSemantica(analisis) {
+    const badgeVeredicto = document.getElementById('badgeVeredictoW2v');
+    const contenedorConceptos = document.getElementById('contenedorConceptosSemanticos');
+    if (!badgeVeredicto || !contenedorConceptos) return;
+
+    contenedorConceptos.innerHTML = '';
+
+    if (!analisis || !analisis.disponible) {
+      badgeVeredicto.textContent = 'Sin vectores exportados';
+      badgeVeredicto.className = 'badge-w2v-estado';
+      contenedorConceptos.innerHTML = '<span class="texto-secundario">Ejecuta la celda de exportación (6.3) del notebook para incluir los vectores Word2Vec en modelo_pesos.json.</span>';
+      return;
+    }
+
+    if (analisis.sinCobertura || !analisis.prediccion) {
+      badgeVeredicto.textContent = 'Sin cobertura léxica';
+      badgeVeredicto.className = 'badge-w2v-estado';
+      contenedorConceptos.innerHTML = '<span class="texto-secundario">No se encontraron palabras del vocabulario Word2Vec en esta reseña.</span>';
+      return;
+    }
+
+    const { claseGanadora, confianzaPorcentaje } = analisis.prediccion;
+    badgeVeredicto.textContent = `Word2Vec LR: ${claseGanadora} (${confianzaPorcentaje}%)`;
+    badgeVeredicto.className = `badge-w2v-estado w2v-${claseGanadora.toLowerCase()}`;
+
+    analisis.conceptos.forEach(concepto => {
+      const chip = document.createElement('span');
+      const porcentajeSimilitud = Math.round(concepto.similitud * 100);
+      chip.className = 'chip-semantico';
+      chip.textContent = `${concepto.etiqueta} (${porcentajeSimilitud}%)`;
+      contenedorConceptos.appendChild(chip);
     });
   }
 
