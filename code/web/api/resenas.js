@@ -161,23 +161,31 @@ export default async function handler(peticion, respuesta) {
     return json?.data?.reviews || [];
   }
 
+  function esIngles(r) {
+    const lang = (r.review?.language || '').toLowerCase().trim();
+    // Si no viene idioma, se conserva; si viene, acepta "en", "en-us", "en-gb", etc.
+    return !lang || lang.split('-')[0] === 'en';
+  }
+
+  function procesarItems(items) {
+    return items
+      .filter(esIngles)
+      .map((r, i) => parsearResena(r, i))
+      .filter(r => r.texto && r.texto.trim().length > 5);
+  }
+
   try {
     // intento 1: con language=en nativo en la api
     let items = await consultarStayApi(urlConIdioma);
+    let soloIngles = procesarItems(items);
 
-    // intento 2: si la api no devuelve nada con language=en, traer sin filtro y filtrar localmente
-    if (!items.length) {
+    // intento 2: si no devolvio nada utilizable en ingles, reintentar sin filtro de idioma
+    if (!soloIngles.length) {
       items = await consultarStayApi(urlSinIdioma);
+      soloIngles = procesarItems(items);
     }
 
-    // filtro local: mantener solo resenas en ingles (salvaguarda secundaria)
-    const soloIngles = items
-      .filter(r => !r.review?.language || r.review.language === 'en')
-      .map((r, i) => parsearResena(r, i))
-      .filter(r => r.texto && r.texto.trim().length > 5);
-
     if (soloIngles.length > 0) {
-      // la API ya devuelve score_asc pero reordenamos por seguridad
       soloIngles.sort((a, b) => a.calificacion - b.calificacion);
 
       // seleccionar: 5 de menor calificacion + 2 de mayor para contraste
@@ -198,9 +206,7 @@ export default async function handler(peticion, respuesta) {
       });
     }
 
-    // hotel sin resenas en ingles: activar respaldo
     throw new Error(`StayAPI devolvió 0 reseñas en inglés para hotel_id ${config.hotelId}`);
-
   } catch (error) {
     const respaldo = RESENAS_RESPALDO[hotel] || RESENAS_RESPALDO['mi-amor-dallas'];
     return respuesta.status(200).json({
