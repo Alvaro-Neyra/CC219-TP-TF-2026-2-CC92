@@ -1,21 +1,20 @@
 // funcion serverless para consultar resenas de booking.com mediante stayapi oficial
-// implementado estrictamente con el contrato oficial de https://stayapi.com/docs/endpoints/booking/hotel-reviews
+// implementado con paginacion rotativa y ordenamiento estricto por severidad
 
 const STAYAPI_URL_REVIEWS = 'https://api.stayapi.com/v1/booking/hotel/reviews';
 const STAYAPI_URL_SEARCH = 'https://api.stayapi.com/v1/meta/search';
 
-// hoteles de referencia con quejas y opiniones variadas
 const HOTELES_CONFIG = {
   'mi-amor-dallas': {
     nombre: 'Mi Amor Inn & Suites by Hotel O Dallas Tx Hwy 352',
     ciudad: 'Dallas, Texas, USA',
-    hotelIdOficial: '10766249', // id en Booking.com
+    hotelIdOficial: '10766249',
     fallbackId: '1302021'
   },
   'econo-lodge-jacksonville': {
     nombre: 'Econo Lodge Jacksonville South',
     ciudad: 'Jacksonville, Florida, USA',
-    hotelIdOficial: '53401', // id en Booking.com
+    hotelIdOficial: '53401',
     fallbackId: '1302021'
   },
   'marriott-lima': {
@@ -26,7 +25,6 @@ const HOTELES_CONFIG = {
   }
 };
 
-// catalogo representativo de contingencia con resenas mas variadas y quejas reales
 const RESENAS_RESPALDO = {
   'mi-amor-dallas': {
     nombreHotel: 'Mi Amor Inn & Suites by Hotel O Dallas Tx Hwy 352',
@@ -148,12 +146,12 @@ function parsearItemStayApi(item, indice) {
   const revObj = item.review || {};
   const fragmentosTexto = [];
 
-  if (revObj.positive && typeof revObj.positive === 'string' && revObj.positive.trim()) {
-    fragmentosTexto.push(revObj.positive.trim());
-  }
-  if (revObj.negative && typeof revObj.negative === 'string' && revObj.negative.trim()) {
-    fragmentosTexto.push(revObj.negative.trim());
-  }
+  // extraer tanto el texto positivo como el negativo
+  const partePositiva = revObj.positive && typeof revObj.positive === 'string' ? revObj.positive.trim() : '';
+  const parteNegativa = revObj.negative && typeof revObj.negative === 'string' ? revObj.negative.trim() : '';
+
+  if (partePositiva) fragmentosTexto.push(partePositiva);
+  if (parteNegativa) fragmentosTexto.push(parteNegativa);
 
   let textoCompleto = fragmentosTexto.join('. ');
   if (!textoCompleto) {
@@ -172,11 +170,17 @@ function parsearItemStayApi(item, indice) {
     calificacion: calificacion,
     titulo: titulo,
     texto: textoCompleto,
-    esNegativaOQueja: Boolean(calificacion <= 6.0 || (revObj.negative && revObj.negative.trim().length > 10))
+    tieneQuejaExplicita: Boolean(parteNegativa && parteNegativa.length > 5),
+    esNotaBaja: calificacion <= 6.5
   };
 }
 
 export default async function handler(peticion, respuesta) {
+  // deshabilitar cache del navegador y cdn para que cada clic traiga datos frescos
+  respuesta.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
+  respuesta.setHeader('Pragma', 'no-cache');
+  respuesta.setHeader('Expires', '0');
+
   respuesta.setHeader('Access-Control-Allow-Credentials', 'true');
   respuesta.setHeader('Access-Control-Allow-Origin', '*');
   respuesta.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
@@ -186,7 +190,7 @@ export default async function handler(peticion, respuesta) {
     return respuesta.status(200).end();
   }
 
-  const { hotel = 'mi-amor-dallas', hotelId } = peticion.query;
+  const { hotel = 'mi-amor-dallas', hotelId, pagina } = peticion.query;
 
   let claveApi = (process.env.STAYAPI_KEY || '').trim();
   if (claveApi.startsWith('"') && claveApi.endsWith('"')) {
@@ -198,10 +202,12 @@ export default async function handler(peticion, respuesta) {
   const config = HOTELES_CONFIG[hotel] || HOTELES_CONFIG['mi-amor-dallas'];
   let numericHotelId = String(hotelId || config.hotelIdOficial).trim();
 
+  // pagina dinamica rotativa: si no viene especificada, alterna entre 1, 2 y 3 para variedad
+  const numPagina = pagina ? Number(pagina) : Math.floor(Math.random() * 3) + 1;
+
   let diagnostico = null;
 
   if (claveApi) {
-    // 1. si no viene hotelId explicito, intentar resolver id dinamicamente con meta/search de stayapi
     if (!hotelId) {
       try {
         const urlMeta = `${STAYAPI_URL_SEARCH}?hotel_name=${encodeURIComponent(config.nombre)}&location=${encodeURIComponent(config.ciudad)}`;
@@ -227,74 +233,81 @@ export default async function handler(peticion, respuesta) {
     }
 
     try {
-      // consultamos en paralelo:
-      // a) ordenadas por score_asc (quejas severas y notas bajas garantizadas)
-      // b) ordenadas por recent_desc (recientes)
-      const urlCriticas = `${STAYAPI_URL_REVIEWS}?hotel_id=${encodeURIComponent(numericHotelId)}&page=1&per_page=10&language=en&sort=score_asc`;
-      const urlRecientes = `${STAYAPI_URL_REVIEWS}?hotel_id=${encodeURIComponent(numericHotelId)}&page=1&per_page=6&language=en&sort=recent_desc`;
+      // consultamos 20 resenas con sort=score_asc en la pagina seleccionada
+      const urlCriticas = `${STAYAPI_URL_REVIEWS}?hotel_id=${encodeURIComponent(numericHotelId)}&page=${numPagina}&per_page=20&language=en&sort=score_asc`;
+      
+      const respCriticas = await fetch(urlCriticas, {
+        method: 'GET',
+        headers: {
+          'x-api-key': claveApi,
+          'Content-Type': 'application/json'
+        }
+      });
 
-      const [respCriticas, respRecientes] = await Promise.all([
-        fetch(urlCriticas, { method: 'GET', headers: { 'x-api-key': claveApi, 'Content-Type': 'application/json' } }),
-        fetch(urlRecientes, { method: 'GET', headers: { 'x-api-key': claveApi, 'Content-Type': 'application/json' } }).catch(() => null)
-      ]);
-
-      let listaCriticas = [];
-      let listaRecientes = [];
+      let listaParseada = [];
 
       if (respCriticas.ok) {
         const jsonCriticas = await respCriticas.json();
-        listaCriticas = (jsonCriticas?.data?.reviews || []).map((r, i) => parsearItemStayApi(r, `critica-${i}`)).filter(x => x.texto && x.texto.trim().length > 5);
-      }
-
-      if (respRecientes && respRecientes.ok) {
-        const jsonRecientes = await respRecientes.json();
-        listaRecientes = (jsonRecientes?.data?.reviews || []).map((r, i) => parsearItemStayApi(r, `reciente-${i}`)).filter(x => x.texto && x.texto.trim().length > 5);
-      }
-
-      // si el id dio 404 o vacio, reintentar con el fallbackId
-      if (listaCriticas.length === 0 && listaRecientes.length === 0 && config.fallbackId && numericHotelId !== config.fallbackId) {
-        const urlFallback = `${STAYAPI_URL_REVIEWS}?hotel_id=${encodeURIComponent(config.fallbackId)}&page=1&per_page=12&language=en&sort=score_asc`;
-        const respFb = await fetch(urlFallback, { method: 'GET', headers: { 'x-api-key': claveApi, 'Content-Type': 'application/json' } });
+        const listaCruda = jsonCriticas?.data?.reviews || [];
+        listaParseada = listaCruda.map((r, i) => parsearItemStayApi(r, `${numPagina}-${i}`)).filter(x => x.texto && x.texto.trim().length > 5);
+      } else {
+        // si falla con la pagina aleatoria (ej: hotel con pocas paginas), reintentar en pagina 1
+        const urlFallbackP1 = `${STAYAPI_URL_REVIEWS}?hotel_id=${encodeURIComponent(numericHotelId)}&page=1&per_page=20&language=en&sort=score_asc`;
+        const respFb = await fetch(urlFallbackP1, {
+          method: 'GET',
+          headers: {
+            'x-api-key': claveApi,
+            'Content-Type': 'application/json'
+          }
+        });
         if (respFb.ok) {
           const jsonFb = await respFb.json();
-          listaCriticas = (jsonFb?.data?.reviews || []).map((r, i) => parsearItemStayApi(r, `fb-${i}`)).filter(x => x.texto && x.texto.trim().length > 5);
+          listaParseada = (jsonFb?.data?.reviews || []).map((r, i) => parsearItemStayApi(r, `p1-${i}`)).filter(x => x.texto && x.texto.trim().length > 5);
+        } else {
+          const txtErr = await respCriticas.text().catch(() => '');
+          diagnostico = `HTTP ${respCriticas.status}: ${txtErr.substring(0, 100)}`;
         }
       }
 
-      // priorizar mayoria de quejas/malas (4-6 criticas) y menor cantidad de positivas (2-3 positivas)
-      const idsVistos = new Set();
-      const todas = [];
+      if (listaParseada.length > 0) {
+        // ordenar de menor a mayor calificacion estrictamente (score ascendente)
+        listaParseada.sort((a, b) => a.calificacion - b.calificacion);
 
-      // 1. agregar primero las reseñas críticas (al menos 3 o 4)
-      listaCriticas.forEach(r => {
-        if (!idsVistos.has(r.id)) {
-          idsVistos.add(r.id);
-          todas.push(r);
+        // separar las criticas severas (notas <= 6.0 o con queja explicita) de las favorables
+        const resenasCriticas = listaParseada.filter(r => r.esNotaBaja || r.tieneQuejaExplicita);
+        const resenasFavorables = listaParseada.filter(r => !r.esNotaBaja && !r.tieneQuejaExplicita);
+
+        // mezclar garantizando mayoria de criticas (4 a 5) y 2 positivas
+        const seleccionFinal = [
+          ...resenasCriticas.slice(0, 5),
+          ...resenasFavorables.slice(0, 2)
+        ];
+
+        // si no hubo suficientes positivas, completar con el resto de criticas disponibles
+        if (seleccionFinal.length < 6) {
+          const idsActuales = new Set(seleccionFinal.map(x => x.id));
+          listaParseada.forEach(item => {
+            if (!idsActuales.has(item.id) && seleccionFinal.length < 7) {
+              seleccionFinal.push(item);
+            }
+          });
         }
-      });
 
-      // 2. agregar un par de recientes (positivas/intermedias) para contraste
-      listaRecientes.forEach(r => {
-        if (!idsVistos.has(r.id) && todas.length < 9) {
-          idsVistos.add(r.id);
-          todas.push(r);
-        }
-      });
+        const conteoMalas = seleccionFinal.filter(r => r.esNotaBaja || r.tieneQuejaExplicita).length;
 
-      if (todas.length > 0) {
-        const conteoMalas = todas.filter(r => r.esNegativaOQueja).length;
         return respuesta.status(200).json({
           origen: 'stayapi_live',
           hotel: hotel,
           nombreHotel: config.nombre,
           ciudad: config.ciudad,
           hotel_id: numericHotelId,
-          total: todas.length,
-          aviso: `En vivo con StayAPI (${todas.length} reseñas reales analizadas: ${conteoMalas} quejas/críticas y ${todas.length - conteoMalas} positivas para calibración de triaje).`,
-          resenas: todas
+          pagina_consultada: numPagina,
+          total: seleccionFinal.length,
+          aviso: `En vivo con StayAPI (Pág. ${numPagina}). ${seleccionFinal.length} reseñas reales analizadas: ${conteoMalas} críticas severas y ${seleccionFinal.length - conteoMalas} favorables.`,
+          resenas: seleccionFinal
         });
       } else {
-        diagnostico = `StayAPI no devolvió reseñas para hotel_id ${numericHotelId}`;
+        diagnostico = `StayAPI devolvió 0 reseñas para hotel_id ${numericHotelId}`;
       }
     } catch (errReq) {
       diagnostico = `Error en llamada: ${errReq.message}`;
@@ -311,7 +324,7 @@ export default async function handler(peticion, respuesta) {
     ciudad: datosRespaldo.ciudad,
     total: datosRespaldo.resenas.length,
     aviso: claveApi
-      ? `Aviso StayAPI (${diagnostico || 'sin registros'}); se activó el catálogo representativo con quejas de ${datosRespaldo.nombreHotel}.`
+      ? `Aviso StayAPI (${diagnostico || 'sin registros'}); se activó el catálogo con quejas de ${datosRespaldo.nombreHotel}.`
       : 'Modo demostración. Define STAYAPI_KEY en Vercel para invocar StayAPI en vivo.',
     resenas: datosRespaldo.resenas
   });

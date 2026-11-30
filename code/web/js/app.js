@@ -282,7 +282,9 @@ class AplicacionAnalisis {
       if (estadoCarga) estadoCarga.style.display = 'block';
       if (resumenHotel) resumenHotel.style.display = 'none';
 
-      const respuesta = await fetch(`/api/resenas?hotel=${encodeURIComponent(hotelSeleccionado)}`);
+      // agregar timestamp anti-cache y rotar pagina si el usuario vuelve a presionar
+      const timestamp = Date.now();
+      const respuesta = await fetch(`/api/resenas?hotel=${encodeURIComponent(hotelSeleccionado)}&_t=${timestamp}`);
       if (!respuesta.ok) {
         throw new Error(`error en endpoint serverless (${respuesta.status})`);
       }
