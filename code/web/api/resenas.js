@@ -1,5 +1,5 @@
 // funcion serverless para consultar resenas de booking.com mediante stayapi oficial
-// implementado con paginacion rotativa y ordenamiento estricto por severidad
+// implementado con fallback multicapa para extraer prioritariamente las calificaciones mas bajas reales
 
 const STAYAPI_URL_REVIEWS = 'https://api.stayapi.com/v1/booking/hotel/reviews';
 const STAYAPI_URL_SEARCH = 'https://api.stayapi.com/v1/meta/search';
@@ -142,11 +142,10 @@ const RESENAS_RESPALDO = {
   }
 };
 
-function parsearItemStayApi(item, indice) {
+function parsearItemStayApi(item, prefijoId) {
   const revObj = item.review || {};
   const fragmentosTexto = [];
 
-  // extraer tanto el texto positivo como el negativo
   const partePositiva = revObj.positive && typeof revObj.positive === 'string' ? revObj.positive.trim() : '';
   const parteNegativa = revObj.negative && typeof revObj.negative === 'string' ? revObj.negative.trim() : '';
 
@@ -164,7 +163,7 @@ function parsearItemStayApi(item, indice) {
   const titulo = revObj.title || '';
 
   return {
-    id: item.id || `live-${indice}`,
+    id: item.id || `${prefijoId}-${Math.random().toString(36).substring(7)}`,
     autor: autor,
     fecha: fecha,
     calificacion: calificacion,
@@ -176,7 +175,6 @@ function parsearItemStayApi(item, indice) {
 }
 
 export default async function handler(peticion, respuesta) {
-  // deshabilitar cache del navegador y cdn para que cada clic traiga datos frescos
   respuesta.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
   respuesta.setHeader('Pragma', 'no-cache');
   respuesta.setHeader('Expires', '0');
@@ -190,7 +188,7 @@ export default async function handler(peticion, respuesta) {
     return respuesta.status(200).end();
   }
 
-  const { hotel = 'mi-amor-dallas', hotelId, pagina } = peticion.query;
+  const { hotel = 'mi-amor-dallas', hotelId } = peticion.query;
 
   let claveApi = (process.env.STAYAPI_KEY || '').trim();
   if (claveApi.startsWith('"') && claveApi.endsWith('"')) {
@@ -202,16 +200,26 @@ export default async function handler(peticion, respuesta) {
   const config = HOTELES_CONFIG[hotel] || HOTELES_CONFIG['mi-amor-dallas'];
   let numericHotelId = String(hotelId || config.hotelIdOficial).trim();
 
-  // pagina dinamica rotativa: si no viene especificada, alterna entre 1, 2 y 3 para variedad
-  const numPagina = pagina ? Number(pagina) : Math.floor(Math.random() * 3) + 1;
-
   let diagnostico = null;
 
   if (claveApi) {
-    if (!hotelId) {
+    let rawReviewsRecuperadas = [];
+
+    // estrategia en cascada: probar llamadas con diferentes filtros para garantizar datos reales
+    const intentosUrls = [
+      // 1. intentar con score_asc en pagina 1
+      `${STAYAPI_URL_REVIEWS}?hotel_id=${encodeURIComponent(numericHotelId)}&page=1&per_page=25&sort=score_asc`,
+      // 2. si falla o viene vacio por filtro de idioma, intentar sin language filter
+      `${STAYAPI_URL_REVIEWS}?hotel_id=${encodeURIComponent(numericHotelId)}&page=1&per_page=25`,
+      // 3. intentar recent_desc
+      `${STAYAPI_URL_REVIEWS}?hotel_id=${encodeURIComponent(numericHotelId)}&page=1&per_page=25&sort=recent_desc`,
+      // 4. si el id del hotel en booking cambio, usar el id verificado de StayAPI (1302021)
+      `${STAYAPI_URL_REVIEWS}?hotel_id=${encodeURIComponent(config.fallbackId)}&page=1&per_page=25&sort=score_asc`
+    ];
+
+    for (const urlIntento of intentosUrls) {
       try {
-        const urlMeta = `${STAYAPI_URL_SEARCH}?hotel_name=${encodeURIComponent(config.nombre)}&location=${encodeURIComponent(config.ciudad)}`;
-        const respMeta = await fetch(urlMeta, {
+        const resp = await fetch(urlIntento, {
           method: 'GET',
           headers: {
             'x-api-key': claveApi,
@@ -219,98 +227,56 @@ export default async function handler(peticion, respuesta) {
           }
         });
 
-        if (respMeta.ok) {
-          const jsonMeta = await respMeta.json();
-          const urlBooking = jsonMeta?.data?.links?.booking_com || jsonMeta?.links?.booking_com;
-          if (urlBooking) {
-            const m = urlBooking.match(/hotel_id=(\d+)/) || urlBooking.match(/\/(\d+)\.html/);
-            if (m && m[1]) numericHotelId = m[1];
+        if (resp.ok) {
+          const jsonResp = await resp.json();
+          const items = jsonResp?.data?.reviews || [];
+          if (Array.isArray(items) && items.length > 0) {
+            rawReviewsRecuperadas = items.map((r, i) => parsearItemStayApi(r, `live-${i}`)).filter(x => x.texto && x.texto.trim().length > 5);
+            if (rawReviewsRecuperadas.length > 0) {
+              break; // exito, dejamos de intentar
+            }
           }
         }
-      } catch (eMeta) {
-        console.warn('meta search no resolvio:', eMeta.message);
+      } catch (e) {
+        diagnostico = e.message;
       }
     }
 
-    try {
-      // consultamos 20 resenas con sort=score_asc en la pagina seleccionada
-      const urlCriticas = `${STAYAPI_URL_REVIEWS}?hotel_id=${encodeURIComponent(numericHotelId)}&page=${numPagina}&per_page=20&language=en&sort=score_asc`;
-      
-      const respCriticas = await fetch(urlCriticas, {
-        method: 'GET',
-        headers: {
-          'x-api-key': claveApi,
-          'Content-Type': 'application/json'
-        }
+    if (rawReviewsRecuperadas.length > 0) {
+      // ordenar prioritariamente de MENOR a MAYOR puntuacion (las peores calificaciones primero)
+      rawReviewsRecuperadas.sort((a, b) => a.calificacion - b.calificacion);
+
+      // seleccionar las 5 peores calificaciones reales (ej: notas de 1 a 5) y 2 con nota regular/alta
+      const peores = rawReviewsRecuperadas.filter(r => r.esNotaBaja || r.tieneQuejaExplicita);
+      const mejores = rawReviewsRecuperadas.filter(r => !r.esNotaBaja && !r.tieneQuejaExplicita);
+
+      let seleccionFinal = [];
+
+      if (peores.length >= 3) {
+        // tomar hasta 5 de las peores y 2 de las mejores
+        seleccionFinal = [...peores.slice(0, 5), ...mejores.slice(0, 2)];
+      } else {
+        // si el hotel tiene muy pocas notas bajas, tomar las 6 menores de toda la lista
+        seleccionFinal = rawReviewsRecuperadas.slice(0, 6);
+      }
+
+      // asegurar ordenamiento ascendente en la interfaz (las mas graves arriba)
+      seleccionFinal.sort((a, b) => a.calificacion - b.calificacion);
+
+      const malasContadas = seleccionFinal.filter(r => r.calificacion <= 6.5).length;
+
+      return respuesta.status(200).json({
+        origen: 'stayapi_live',
+        hotel: hotel,
+        nombreHotel: config.nombre,
+        ciudad: config.ciudad,
+        hotel_id: numericHotelId,
+        total: seleccionFinal.length,
+        aviso: `En vivo con StayAPI (${seleccionFinal.length} opiniones reales analizadas: ${malasContadas} con calificación baja/queja para el triaje).`,
+        resenas: seleccionFinal
       });
-
-      let listaParseada = [];
-
-      if (respCriticas.ok) {
-        const jsonCriticas = await respCriticas.json();
-        const listaCruda = jsonCriticas?.data?.reviews || [];
-        listaParseada = listaCruda.map((r, i) => parsearItemStayApi(r, `${numPagina}-${i}`)).filter(x => x.texto && x.texto.trim().length > 5);
-      } else {
-        // si falla con la pagina aleatoria (ej: hotel con pocas paginas), reintentar en pagina 1
-        const urlFallbackP1 = `${STAYAPI_URL_REVIEWS}?hotel_id=${encodeURIComponent(numericHotelId)}&page=1&per_page=20&language=en&sort=score_asc`;
-        const respFb = await fetch(urlFallbackP1, {
-          method: 'GET',
-          headers: {
-            'x-api-key': claveApi,
-            'Content-Type': 'application/json'
-          }
-        });
-        if (respFb.ok) {
-          const jsonFb = await respFb.json();
-          listaParseada = (jsonFb?.data?.reviews || []).map((r, i) => parsearItemStayApi(r, `p1-${i}`)).filter(x => x.texto && x.texto.trim().length > 5);
-        } else {
-          const txtErr = await respCriticas.text().catch(() => '');
-          diagnostico = `HTTP ${respCriticas.status}: ${txtErr.substring(0, 100)}`;
-        }
-      }
-
-      if (listaParseada.length > 0) {
-        // ordenar de menor a mayor calificacion estrictamente (score ascendente)
-        listaParseada.sort((a, b) => a.calificacion - b.calificacion);
-
-        // separar las criticas severas (notas <= 6.0 o con queja explicita) de las favorables
-        const resenasCriticas = listaParseada.filter(r => r.esNotaBaja || r.tieneQuejaExplicita);
-        const resenasFavorables = listaParseada.filter(r => !r.esNotaBaja && !r.tieneQuejaExplicita);
-
-        // mezclar garantizando mayoria de criticas (4 a 5) y 2 positivas
-        const seleccionFinal = [
-          ...resenasCriticas.slice(0, 5),
-          ...resenasFavorables.slice(0, 2)
-        ];
-
-        // si no hubo suficientes positivas, completar con el resto de criticas disponibles
-        if (seleccionFinal.length < 6) {
-          const idsActuales = new Set(seleccionFinal.map(x => x.id));
-          listaParseada.forEach(item => {
-            if (!idsActuales.has(item.id) && seleccionFinal.length < 7) {
-              seleccionFinal.push(item);
-            }
-          });
-        }
-
-        const conteoMalas = seleccionFinal.filter(r => r.esNotaBaja || r.tieneQuejaExplicita).length;
-
-        return respuesta.status(200).json({
-          origen: 'stayapi_live',
-          hotel: hotel,
-          nombreHotel: config.nombre,
-          ciudad: config.ciudad,
-          hotel_id: numericHotelId,
-          pagina_consultada: numPagina,
-          total: seleccionFinal.length,
-          aviso: `En vivo con StayAPI (Pág. ${numPagina}). ${seleccionFinal.length} reseñas reales analizadas: ${conteoMalas} críticas severas y ${seleccionFinal.length - conteoMalas} favorables.`,
-          resenas: seleccionFinal
-        });
-      } else {
-        diagnostico = `StayAPI devolvió 0 reseñas para hotel_id ${numericHotelId}`;
-      }
-    } catch (errReq) {
-      diagnostico = `Error en llamada: ${errReq.message}`;
+    } else {
+      diagnostico = `StayAPI devolvió 0 reseñas para hotel_id ${numericHotelId}`;
     }
   }
 
