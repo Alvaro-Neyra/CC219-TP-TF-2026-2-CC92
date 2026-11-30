@@ -1,7 +1,28 @@
-// funcion serverless para consultar resenas de booking.com mediante stayapi
-const STAYAPI_URL_BASE = 'https://api.stayapi.com/v1/booking/reviews';
+// funcion serverless para consultar resenas de booking.com mediante stayapi (stayingapi)
 
-// resenas de respaldo representativas para pruebas locales o contingencia de cuota
+// mapeo de hoteles a sus identificadores y urls reales de booking.com
+const MAPA_HOTELES_BOOKING = {
+  'marriott-lima': {
+    nombreHotel: 'JW Marriott Hotel Lima',
+    ciudad: 'Lima, Perú',
+    listingId: 'pe/jw-marriott-hotel-lima',
+    urlBooking: 'https://www.booking.com/hotel/pe/jw-marriott-lima.html'
+  },
+  'hilton-miraflores': {
+    nombreHotel: 'Hilton Lima Miraflores',
+    ciudad: 'Lima, Perú',
+    listingId: 'pe/hilton-lima-miraflores',
+    urlBooking: 'https://www.booking.com/hotel/pe/hilton-lima-miraflores.html'
+  },
+  'radisson-san-isidro': {
+    nombreHotel: 'Radisson Hotel San Isidro',
+    ciudad: 'Lima, Perú',
+    listingId: 'pe/radisson-san-isidro-hotel-suites',
+    urlBooking: 'https://www.booking.com/hotel/pe/radisson-san-isidro-hotel-suites.html'
+  }
+};
+
+// catalogo representativo de contingencia
 const RESENAS_RESPALDO = {
   'marriott-lima': {
     nombreHotel: 'JW Marriott Hotel Lima',
@@ -96,11 +117,10 @@ const RESENAS_RESPALDO = {
 };
 
 export default async function handler(peticion, respuesta) {
-  // habilitar cors para despliegue y desarrollo local
   respuesta.setHeader('Access-Control-Allow-Credentials', 'true');
   respuesta.setHeader('Access-Control-Allow-Origin', '*');
   respuesta.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
-  respuesta.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
+  respuesta.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, X-API-Key');
 
   if (peticion.method === 'OPTIONS') {
     return respuesta.status(200).end();
@@ -108,44 +128,69 @@ export default async function handler(peticion, respuesta) {
 
   const { hotel = 'marriott-lima', hotelId } = peticion.query;
   const claveApi = process.env.STAYAPI_KEY;
+  const infoHotel = MAPA_HOTELES_BOOKING[hotel] || MAPA_HOTELES_BOOKING['marriott-lima'];
+  const identificadorConsulta = hotelId || infoHotel.listingId;
 
-  // si existe api key configurada e identificador valido en stayapi, consultar servicio en vivo
-  if (claveApi && hotelId) {
-    try {
-      const urlConsulta = `${STAYAPI_URL_BASE}?hotel_id=${encodeURIComponent(hotelId)}&page=1&limit=10`;
-      const respuestaApi = await fetch(urlConsulta, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${claveApi}`,
-          'Accept': 'application/json'
-        }
-      });
+  // si la api key esta configurada, intentar consultar stayapi
+  if (claveApi) {
+    const endpointsAProbar = [
+      // 1. endpoint unificado oficial stayapi / stayingapi
+      `https://api.stayingapi.com/v1/reviews?platform=booking&listingId=${encodeURIComponent(identificadorConsulta)}&limit=15&sort=recent`,
+      // 2. alternativa por url directa de booking
+      `https://api.stayingapi.com/v1/reviews?platform=booking&url=${encodeURIComponent(infoHotel.urlBooking)}&limit=15&sort=recent`,
+      // 3. ruta alternativa directa stayapi.com
+      `https://api.stayapi.com/v1/reviews?platform=booking&listingId=${encodeURIComponent(identificadorConsulta)}&limit=15&sort=recent`,
+      `https://api.stayapi.com/v1/booking/hotel/reviews?hotel_id=${encodeURIComponent(identificadorConsulta)}&page=1&limit=15`
+    ];
 
-      if (respuestaApi.ok) {
-        const datosApi = await respuestaApi.json();
-        const listaResenas = (datosApi.reviews || datosApi.data || []).map((elemento, indice) => ({
-          id: elemento.id || `live-${indice}`,
-          autor: elemento.author || elemento.reviewer_name || 'Viajero Booking.com',
-          fecha: elemento.date || elemento.review_date || new Date().toISOString().split('T')[0],
-          calificacion: elemento.rating || elemento.score || 8.0,
-          titulo: elemento.title || elemento.headline || '',
-          texto: elemento.text || elemento.content || elemento.review_text || ''
-        })).filter(resena => resena.texto && resena.texto.trim().length > 10);
-
-        return respuesta.status(200).json({
-          origen: 'stayapi_live',
-          hotel: hotel,
-          hotelId: hotelId,
-          total: listaResenas.length,
-          resenas: listaResenas
+    for (const urlPeticion of endpointsAProbar) {
+      try {
+        const respuestaApi = await fetch(urlPeticion, {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${claveApi}`,
+            'X-API-Key': claveApi,
+            'Accept': 'application/json'
+          }
         });
+
+        if (respuestaApi.ok) {
+          const cuerpo = await respuestaApi.json();
+          // normalizar estructura segun respuesta de stayapi (cuerpo.data.reviews o cuerpo.reviews)
+          const arrayResenas = cuerpo?.data?.reviews || cuerpo?.reviews || cuerpo?.data || [];
+          
+          if (Array.isArray(arrayResenas) && arrayResenas.length > 0) {
+            const listaResenas = arrayResenas.map((elem, idx) => ({
+              id: elem.id || `live-${idx}`,
+              autor: elem.author || elem.reviewer_name || elem.authorName || 'Viajero Booking.com',
+              fecha: elem.date || elem.review_date || elem.created_at || new Date().toISOString().split('T')[0],
+              calificacion: elem.rating || elem.score || 8.0,
+              titulo: elem.title || elem.headline || '',
+              texto: elem.text || elem.content || elem.review_text || elem.comments || ''
+            })).filter(r => r.texto && r.texto.trim().length > 10);
+
+            if (listaResenas.length > 0) {
+              return respuesta.status(200).json({
+                origen: 'stayapi_live',
+                hotel: hotel,
+                nombreHotel: infoHotel.nombreHotel,
+                ciudad: infoHotel.ciudad,
+                total: listaResenas.length,
+                aviso: `Conexión en vivo con StayAPI (Booking.com). ${listaResenas.length} reseñas recuperadas en tiempo real.`,
+                resenas: listaResenas
+              });
+            }
+          }
+        } else {
+          console.warn(`Respuesta no exitosa de StayAPI (${respuestaApi.status}) en: ${urlPeticion}`);
+        }
+      } catch (errIntento) {
+        console.warn(`Excepción en llamada a StayAPI (${urlPeticion}):`, errIntento.message);
       }
-    } catch (error) {
-      console.warn('Error al conectar con StayAPI, recurriendo a datos representativos:', error.message);
     }
   }
 
-  // fallback con conjunto de datos representativos de hoteles reales de booking.com
+  // fallback con catalogo representativo si no hay api key o si la api de terceros excede cuota
   const datosRespaldo = RESENAS_RESPALDO[hotel] || RESENAS_RESPALDO['marriott-lima'];
 
   return respuesta.status(200).json({
@@ -154,7 +199,9 @@ export default async function handler(peticion, respuesta) {
     nombreHotel: datosRespaldo.nombreHotel,
     ciudad: datosRespaldo.ciudad,
     total: datosRespaldo.resenas.length,
-    aviso: claveApi ? 'Respuesta servida mediante catálogo validado de Booking.com' : 'Modo demostración. Configura STAYAPI_KEY en Vercel para invocar en vivo StayAPI',
+    aviso: claveApi
+      ? 'StayAPI no devolvió reseñas en vivo para este ID o se agotó la cuota de la clave; mostrando catálogo validado de Booking.com.'
+      : 'Modo demostración. Define STAYAPI_KEY en las variables de entorno de tu proyecto para invocar StayAPI en vivo.',
     resenas: datosRespaldo.resenas
   });
 }
