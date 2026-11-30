@@ -126,9 +126,15 @@ export default async function handler(peticion, respuesta) {
   }
 
   const { hotel = 'marriott-lima', hotelId } = peticion.query;
-  const claveApi = process.env.STAYAPI_KEY;
-  const config = HOTELES_CONFIG[hotel] || HOTELES_CONFIG['marriott-lima'];
+  // limpiar espacios en blanco, comillas accidentales y saltos de linea
+  let claveApi = (process.env.STAYAPI_KEY || '').trim();
+  if (claveApi.startsWith('"') && claveApi.endsWith('"')) {
+    claveApi = claveApi.slice(1, -1).trim();
+  } else if (claveApi.startsWith("'") && claveApi.endsWith("'")) {
+    claveApi = claveApi.slice(1, -1).trim();
+  }
 
+  const config = HOTELES_CONFIG[hotel] || HOTELES_CONFIG['marriott-lima'];
   let errorDetallado = null;
 
   if (claveApi) {
@@ -142,14 +148,12 @@ export default async function handler(peticion, respuesta) {
           method: 'GET',
           headers: {
             'x-api-key': claveApi,
-            'X-API-Key': claveApi,
-            'Accept': 'application/json'
+            'Content-Type': 'application/json'
           }
         });
 
         if (respMeta.ok) {
           const dataMeta = await respMeta.json();
-          // buscar id en enlaces o propiedades devueltas
           const urlBooking = dataMeta?.data?.links?.booking_com || dataMeta?.links?.booking_com;
           if (urlBooking) {
             const matchId = urlBooking.match(/hotel_id=(\d+)/) || urlBooking.match(/\/(\d+)\.html/);
@@ -161,7 +165,6 @@ export default async function handler(peticion, respuesta) {
       }
     }
 
-    // si sigue sin id, usar el id de prueba por defecto de Booking para este hotel
     if (!idParaConsultar) {
       idParaConsultar = config.idPorDefecto;
     }
@@ -174,8 +177,7 @@ export default async function handler(peticion, respuesta) {
         method: 'GET',
         headers: {
           'x-api-key': claveApi,
-          'X-API-Key': claveApi,
-          'Accept': 'application/json'
+          'Content-Type': 'application/json'
         }
       });
 
