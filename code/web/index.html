@@ -195,18 +195,6 @@
         </div>
 
         <div class="caja-analizador">
-          <!-- selector de modo: analisis individual vs monitoreo de hotel en vivo -->
-          <div class="selector-pestanas-analizador">
-            <button id="pestanaIndividual" class="boton-pestana activa">
-              <i data-lucide="edit-3" style="width: 18px; height: 18px;"></i>
-              Analizador de Texto Individual
-            </button>
-            <button id="pestanaHotelEnVivo" class="boton-pestana">
-              <i data-lucide="hotel" style="width: 18px; height: 18px;"></i>
-              Monitoreo de Hotel en Vivo (StayAPI / Booking.com)
-            </button>
-          </div>
-
           <!-- vista 1: analizador individual -->
           <div id="vistaIndividual">
             <!-- selector de casos de prueba -->
@@ -270,57 +258,6 @@
                 </p>
                 <div id="contenedorFactoresXai" class="contenedor-chips-xai"></div>
               </div>
-            </div>
-          </div>
-
-          <!-- vista 2: monitoreo de hotel en vivo mediante stayapi -->
-          <div id="vistaHotelEnVivo" style="display: none;">
-            <div class="barra-seleccion-hotel">
-              <div class="control-hotel-grupo">
-                <label for="selectorHotel" style="font-weight: 600; font-size: 0.9rem;">Seleccionar Hotel:</label>
-                <select id="selectorHotel" class="select-hotel">
-                  <option value="mi-amor-dallas">Mi Amor Inn & Suites by Hotel O Dallas Tx Hwy 352</option>
-                  <option value="econo-lodge-jacksonville">Econo Lodge Jacksonville South (Florida)</option>
-                  <option value="marriott-lima">JW Marriott Hotel Lima (Miraflores)</option>
-                </select>
-              </div>
-
-              <button id="botonConsultarHotel" class="boton-principal">
-                <i data-lucide="refresh-cw" style="width: 18px; height: 18px;"></i>
-                Consultar Reseñas y Analizar en Lote
-              </button>
-            </div>
-
-            <div id="estadoCargaHotel" style="display: none; text-align: center; padding: 30px;">
-              <div class="icono-giratorio" style="display: inline-block; width: 32px; height: 32px; border: 3px solid #e2e8f0; border-top-color: var(--color-upc-rojo); border-radius: 50%; animation: rotar 0.8s linear infinite;"></div>
-              <p style="margin-top: 10px; color: var(--color-texto-secundario); font-size: 0.9rem;">Conectando con StayAPI / Booking.com y clasificando opiniones con el modelo...</p>
-            </div>
-
-            <!-- resumen analitico del hotel -->
-            <div id="resumenHotel" style="display: none;">
-              <div class="tarjeta-resumen-hotel">
-                <div class="tarjeta-kpi-hotel">
-                  <div class="kpi-etiqueta">Total Reseñas Evaluadas</div>
-                  <div id="kpiTotalHotel" class="kpi-valor">0</div>
-                </div>
-                <div class="tarjeta-kpi-hotel">
-                  <div class="kpi-etiqueta">Índice de Aprobación</div>
-                  <div id="kpiAprobacionHotel" class="kpi-valor" style="color: var(--color-exito);">0%</div>
-                </div>
-                <div class="tarjeta-kpi-hotel">
-                  <div class="kpi-etiqueta">Incidentes Alta Prioridad</div>
-                  <div id="kpiCriticosHotel" class="kpi-valor" style="color: var(--color-upc-rojo);">0</div>
-                </div>
-                <div class="tarjeta-kpi-hotel">
-                  <div class="kpi-etiqueta">Área con Más Alertas</div>
-                  <div id="kpiAreaCriticaHotel" class="kpi-valor" style="font-size: 1.4rem;">-</div>
-                </div>
-              </div>
-
-              <div id="avisoOrigenDatos" style="margin-bottom: 20px; font-size: 0.85rem; color: var(--color-texto-secundario); background: #f8fafc; padding: 10px 14px; border-radius: 6px; border-left: 3px solid var(--color-primario);"></div>
-
-              <h4 style="margin-bottom: 16px; font-size: 1.1rem;">Reseñas Evaluadas con Clasificación Automática:</h4>
-              <div id="contenedorListaResenasHotel" class="grilla-resenas-hotel"></div>
             </div>
           </div>
         </div>
