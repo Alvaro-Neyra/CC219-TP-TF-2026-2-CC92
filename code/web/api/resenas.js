@@ -143,24 +143,34 @@ export default async function handler(peticion, respuesta) {
     });
   }
 
-  // consulta oficial: language=en para filtrar solo ingles, sort=score_asc para priorizar las peores calificaciones
-  const url = `${URL_STAYAPI}?hotel_id=${encodeURIComponent(config.hotelId)}&language=en&sort=score_asc&page=1&per_page=25`;
+  // consulta oficial: language=en + score_asc para priorizar calificaciones bajas en ingles
+  const urlConIdioma = `${URL_STAYAPI}?hotel_id=${encodeURIComponent(config.hotelId)}&language=en&sort=score_asc&page=1&per_page=25`;
+  // si no hay resenas en ingles con el filtro de la api, reintentar sin el parametro y filtrar localmente
+  const urlSinIdioma = `${URL_STAYAPI}?hotel_id=${encodeURIComponent(config.hotelId)}&sort=score_asc&page=1&per_page=25`;
 
-  try {
+  async function consultarStayApi(url) {
     const resp = await fetch(url, {
       method: 'GET',
       headers: { 'x-api-key': claveApi, 'Content-Type': 'application/json' }
     });
-
     if (!resp.ok) {
       const cuerpo = await resp.text().catch(() => '');
       throw new Error(`StayAPI HTTP ${resp.status}: ${cuerpo.substring(0, 120)}`);
     }
-
     const json = await resp.json();
-    const items = json?.data?.reviews || [];
+    return json?.data?.reviews || [];
+  }
 
-    // filtro secundario: descartar cualquier resena que no sea en ingles
+  try {
+    // intento 1: con language=en nativo en la api
+    let items = await consultarStayApi(urlConIdioma);
+
+    // intento 2: si la api no devuelve nada con language=en, traer sin filtro y filtrar localmente
+    if (!items.length) {
+      items = await consultarStayApi(urlSinIdioma);
+    }
+
+    // filtro local: mantener solo resenas en ingles (salvaguarda secundaria)
     const soloIngles = items
       .filter(r => !r.review?.language || r.review.language === 'en')
       .map((r, i) => parsearResena(r, i))
