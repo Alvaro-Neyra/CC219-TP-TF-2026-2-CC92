@@ -1,0 +1,36 @@
+/* keyframes transiciones y efectos visuales de movimiento */
+
+/* animacion suave de entrada vertical para tarjetas y paneles */
+@keyframes aparecerSuave {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* animacion de pulsacion sutil para alertas criticas */
+@keyframes pulsoAlerta {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.02);
+  }
+}
+
+.animacion-aparecer {
+  animation: aparecerSuave 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.pulso-critico {
+  animation: pulsoAlerta 2s infinite ease-in-out;
+}
+
+/* transicion fluida en cambios de estado de botones y chips */
+button, a, .chip-xai, .aspecto-tag {
+  transition: transform 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}

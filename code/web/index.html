@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sistema de Inteligencia Analítica de Reseñas Hoteleras | UPC</title>
+  <meta name="description" content="Plataforma de Minería de Textos y Triaje Inteligente de Opiniones de Booking.com para el Sector Hotelero. Proyecto de Aplicaciones de Data Science - UPC.">
+  
+  <!-- hojas de estilo modulares -->
+  <link rel="stylesheet" href="css/variables.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/componentes.css">
+  <link rel="stylesheet" href="css/animaciones.css">
+
+  <!-- icono de la pagina web -->
+  <link rel="shortcut icon" href="assets/favicon.ico" type="image/x-icon">
+  <!-- librerias externas por cdn para graficas e iconos vectoriales -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+
+  <!-- barra de navegacion superior -->
+  <header class="barra-navegacion">
+    <div class="contenedor-principal barra-contenido">
+      <a href="#" class="marca-institucional">
+        <img src="assets/logo_upc.png" alt="Logo UPC" class="logo-upc-nav">
+        <div class="marca-texto">
+          <h1>HotelReviews AI</h1>
+          <span>Ciencias de la Computación | UPC</span>
+        </div>
+      </a>
+      <nav>
+        <ul class="enlaces-navegacion">
+          <li><a href="#negocio">Caso de Negocio</a></li>
+          <li><a href="#dataset">Dataset</a></li>
+          <li><a href="#modelos">Modelos & NLP</a></li>
+          <li><a href="#demo">Analizador en Vivo</a></li>
+          <li><a href="#conclusiones">Conclusiones</a></li>
+        </ul>
+      </nav>
+      <a href="#demo" class="boton-principal" style="padding: 8px 18px; font-size: 0.85rem;">
+        Probar Demo
+      </a>
+    </div>
+  </header>
+
+  <main>
+    <!-- seccion hero principal -->
+    <section class="seccion-hero">
+      <div class="contenedor-principal">
+        <div class="badge-academico">
+          <i data-lucide="award" style="width: 16px; height: 16px;"></i>
+          CC219 - Aplicaciones de Data Science | Ciclo 2026-2
+        </div>
+        <h1 class="titulo-hero">
+          Inteligencia Analítica y Triaje de <br><span>Reseñas Hoteleras en Tiempo Real</span>
+        </h1>
+        <p class="subtitulo-hero">
+          Transformación de miles de opiniones no estructuradas de Booking.com en diagnósticos departamentales precisos, alertas tempranas de satisfacción y mitigación proactiva del daño reputacional.
+        </p>
+        <div class="acciones-hero">
+          <a href="#demo" class="boton-principal">
+            <i data-lucide="play" style="width: 18px; height: 18px;"></i>
+            Iniciar Analizador Interactivo
+          </a>
+          <a href="#modelos" class="boton-secundario">
+            <i data-lucide="bar-chart-2" style="width: 18px; height: 18px;"></i>
+            Ver Hallazgos y Métricas
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- seccion 1: el problema de negocio y caso de uso -->
+    <section id="negocio" class="seccion-contenido">
+      <div class="contenedor-principal">
+        <div class="encabezado-seccion">
+          <h2>El Reto del Negocio Hotelero</h2>
+          <p>
+            En la era digital, la reputación de un hotel depende del boca a boca electrónico. Nuestro sistema automatiza la lectura y derivación de opiniones para proteger la conversión de reservas.
+          </p>
+        </div>
+
+        <div class="grilla-tres-columnas">
+          <div class="tarjeta-informativa">
+            <div class="icono-tarjeta">
+              <i data-lucide="heart-handshake"></i>
+            </div>
+            <h3>1. Polaridad Emocional</h3>
+            <p>
+              Clasificación precisa de la percepción del huésped (Positiva, Neutral o Negativa), superando el promedio simple de estrellas para detectar descontentos reales.
+            </p>
+          </div>
+
+          <div class="tarjeta-informativa">
+            <div class="icono-tarjeta">
+              <i data-lucide="layers"></i>
+            </div>
+            <h3>2. Diagnóstico Multidepartamental</h3>
+            <p>
+              Asignación simultánea de quejas o felicitaciones a las 5 áreas operativas críticas: Habitación, Limpieza, Desayuno, Personal y Ubicación.
+            </p>
+          </div>
+
+          <div class="tarjeta-informativa">
+            <div class="icono-tarjeta">
+              <i data-lucide="alert-triangle"></i>
+            </div>
+            <h3>3. Triaje y Mitigación de Daño</h3>
+            <p>
+              Frente a tasas de desatención de hasta el 96% en plataformas digitales, el sistema prioriza incidentes graves para una intervención correctiva en menos de 2 horas.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- seccion 2: descripcion del conjunto de datos -->
+    <section id="dataset" class="seccion-contenido" style="background-color: #ffffff;">
+      <div class="contenedor-principal">
+        <div class="encabezado-seccion">
+          <h2>Conjunto de Datos (Booking.com Reviews)</h2>
+          <p>
+            Auditoría exhaustiva sobre 26,675 registros públicos en Kaggle, depurados a 18,471 reseñas consolidadas tras filtrado idiomático y normalización.
+          </p>
+        </div>
+
+        <div class="grilla-dos-columnas">
+          <div class="tarjeta-grafico">
+            <h3>Distribución de Calificaciones de Huéspedes</h3>
+            <p>Se evidencia un sesgo positivo natural del sector, requiriendo un balanceo adecuado para modelar quejas críticas.</p>
+            <div class="contenedor-canvas">
+              <canvas id="graficoRatings"></canvas>
+            </div>
+          </div>
+
+          <div class="tarjeta-grafico">
+            <h3>Menciones por Departamento Operativo</h3>
+            <p>Habitación y Ubicación concentran el mayor volumen de menciones, seguidas por el Personal y Desayuno.</p>
+            <div class="contenedor-canvas">
+              <canvas id="graficoAspectos"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- seccion 3: modelos evaluados y pipeline nlp -->
+    <section id="modelos" class="seccion-contenido">
+      <div class="contenedor-principal">
+        <div class="encabezado-seccion">
+          <h2>Pipeline de NLP y Rendimiento Comparativo</h2>
+          <p>
+            Estrategia de vectorización TF-IDF con unigramas y bigramas (12,258 variables). La Regresión Logística L2 demostró el balance ideal de precisión, control de sobreajuste y rapidez.
+          </p>
+        </div>
+
+        <div class="grilla-dos-columnas" style="align-items: center;">
+          <div class="tarjeta-grafico">
+            <h3>Comparativa de Rendimiento de Modelos</h3>
+            <p>Métricas obtenidas en el conjunto de prueba aislado (20% estratificado).</p>
+            <div class="contenedor-canvas">
+              <canvas id="graficoModelos"></canvas>
+            </div>
+          </div>
+
+          <div>
+            <div class="tarjeta-informativa" style="margin-bottom: 20px;">
+              <h3 style="color: var(--color-upc-rojo);">Regresión Logística L2 (Modelo Seleccionado)</h3>
+              <p>
+                Destaca por su estabilidad en espacios dispersos de alta dimensionalidad. A diferencia de las "cajas negras", permite inspeccionar los coeficientes paramétricos para justificar por qué una palabra motivó una alerta.
+              </p>
+            </div>
+
+            <div class="tarjeta-informativa">
+              <h3>Multinomial Naive Bayes vs Random Forest</h3>
+              <p>
+                Naive Bayes opera como línea base probabilística pero asume independencia léxica; Random Forest se ve penalizado en tiempo y convergencia ante más de 12,000 variables textuales.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- seccion 4: demo interactiva en vivo -->
+    <section id="demo" class="seccion-contenido" style="background-color: #f1f5f9;">
+      <div class="contenedor-principal">
+        <div class="encabezado-seccion">
+          <h2>Analizador de Reseñas en Tiempo Real</h2>
+          <p>
+            Ingrese una opinión en inglés o seleccione uno de los casos reales para observar la inferencia inmediata del modelo ejecutado directamente en su navegador.
+          </p>
+        </div>
+
+        <div class="caja-analizador">
+          <!-- selector de casos de prueba -->
+          <div class="barra-ejemplos">
+            <span>Cargar reseña de prueba:</span>
+            <div id="contenedorEjemplos" class="contenedor-botones-ejemplo"></div>
+          </div>
+
+          <!-- entrada de texto -->
+          <textarea
+            id="textoResena"
+            class="area-texto-resena"
+            placeholder="Escriba aquí la reseña del huésped en inglés (p. ej.: The room was dirty and the staff was rude at reception...)"
+          ></textarea>
+
+          <div class="fila-accion-analisis">
+            <button id="botonAnalizar" class="boton-principal">
+              <i data-lucide="zap" style="width: 18px; height: 18px;"></i>
+              Analizar Reseña con el Modelo
+            </button>
+          </div>
+
+          <!-- panel de resultados analiticos -->
+          <div class="panel-resultados">
+            <div class="panel-titulo-resultados">
+              <i data-lucide="activity" style="color: var(--color-upc-rojo);"></i>
+              Diagnóstico y Protocolo de Triaje Operativo
+            </div>
+
+            <div class="grilla-tres-columnas">
+              <!-- tarjeta polaridad -->
+              <div class="tarjeta-metrica">
+                <div class="metrica-encabezado">1. Polaridad Emocional</div>
+                <div id="valorPolaridad" class="metrica-valor-grande">-</div>
+                <div id="confianzaPolaridad" class="metrica-subtexto">-</div>
+                <div class="barra-progreso-contenedor">
+                  <div id="barraPolaridad" class="barra-progreso-llenado"></div>
+                </div>
+              </div>
+
+              <!-- tarjeta criticidad -->
+              <div class="tarjeta-metrica">
+                <div class="metrica-encabezado">2. Nivel de Criticidad</div>
+                <div id="badgeProtocolo" class="badge-triaje estado-critico-medio">Pendiente</div>
+                <div id="valorCriticidad" class="metrica-valor-grande">-</div>
+                <div id="accionCriticidad" class="metrica-subtexto">-</div>
+              </div>
+
+              <!-- tarjeta departamentos -->
+              <div class="tarjeta-metrica" style="grid-column: span 1;">
+                <div class="metrica-encabezado">3. Dimensiones Operativas</div>
+                <div id="contenedorAspectos" class="grilla-aspectos" style="margin-top: 6px;"></div>
+              </div>
+            </div>
+
+            <!-- modulo de explicabilidad xai -->
+            <div class="seccion-xai">
+              <h4>Explicabilidad Paramétrica (Explainable AI - XAI):</h4>
+              <p style="font-size: 0.85rem; color: var(--color-texto-secundario);">
+                Términos específicos detectados en el texto y su contribución matemática al veredicto del modelo:
+              </p>
+              <div id="contenedorFactoresXai" class="contenedor-chips-xai"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- seccion 5: conclusiones y trabajo futuro -->
+    <section id="conclusiones" class="seccion-contenido">
+      <div class="contenedor-principal">
+        <div class="encabezado-seccion">
+          <h2>Conclusiones y Trabajo Futuro</h2>
+          <p>
+            Aportes de conocimiento generados a partir de las técnicas de Ciencia de Datos desarrolladas en el curso.
+          </p>
+        </div>
+
+        <div class="grilla-tres-columnas">
+          <div class="tarjeta-informativa">
+            <h3>Valor Operativo Hotelero</h3>
+            <p>
+              La analítica de textos permite superar las limitaciones del puntaje numérico aislado, aislando con exactitud el origen del descontento en gobernanza, recepción o cocina.
+            </p>
+          </div>
+
+          <div class="tarjeta-informativa">
+            <h3>Rigor de la Regresión Logística L2</h3>
+            <p>
+              Demostró superioridad en matrices TF-IDF de alta dimensionalidad dispersa, proporcionando explicabilidad transparente sin incurrir en costos de procesamiento pesados.
+            </p>
+          </div>
+
+          <div class="tarjeta-informativa">
+            <h3>Próximos Pasos (LLM & RAG)</h3>
+            <p>
+              Como extensión académica, se proyecta la integración de agentes conversacionales RAG para la redacción automática de respuestas empáticas a huéspedes con quejas severas.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- pie de pagina institucional -->
+  <footer class="pie-pagina">
+    <div class="contenedor-principal">
+      <div class="contenido-pie">
+        <div class="pie-datos">
+          <h3>Universidad Peruana de Ciencias Aplicadas (UPC)</h3>
+          <p>CC219 - Aplicaciones de Data Science | Sección CC92 | Periodo 2026-2</p>
+          <p>Integrantes: Arapa Titi Victor Piero | Manrique Anaya Rai Jeferson | Neyra Salazar Alvaro Alberto</p>
+        </div>
+        <div class="pie-enlaces">
+          <a href="https://github.com/UPC-CC92/CC219-TP-TF-2026-2-CC92" target="_blank" rel="noopener noreferrer">
+            Repositorio GitHub
+          </a>
+          <a href="#demo">Analizador Web</a>
+          <a href="#">Licencia MIT</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- script orquestador modular de la aplicacion -->
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

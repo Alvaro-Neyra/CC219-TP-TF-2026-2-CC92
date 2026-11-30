@@ -1,0 +1,35 @@
+/* definicion de variables de diseno y paleta de colores institucional upc */
+
+:root {
+  --color-upc-rojo: #b91c1c;
+  --color-upc-rojo-oscuro: #991b1b;
+  --color-upc-rojo-claro: #fee2e2;
+
+  --color-fondo-principal: #f8fafc;
+  --color-superficie: #ffffff;
+  --color-superficie-transparente: rgba(255, 255, 255, 0.85);
+  --color-borde: #e2e8f0;
+  --color-borde-fuerte: #cbd5e1;
+
+  --color-texto-principal: #0f172a;
+  --color-texto-secundario: #475569;
+  --color-texto-atenuado: #94a3b8;
+
+  --color-exito: #10b981;
+  --color-exito-fondo: #d1fae5;
+  --color-alerta: #f59e0b;
+  --color-alerta-fondo: #fef3c7;
+  --color-peligro: #ef4444;
+  --color-peligro-fondo: #fee2e2;
+
+  --fuente-principal: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --radio-borde-sm: 6px;
+  --radio-borde-md: 12px;
+  --radio-borde-lg: 20px;
+
+  --sombra-suave: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+  --sombra-elevada: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.04);
+  --sombra-card: 0 20px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.02);
+
+  --ancho-maximo: 1200px;
+}
