@@ -90,7 +90,7 @@ const RESENAS_RESPALDO = {
   ]
 };
 
-function parsearResena(item, indice) {
+function parsearResena(item, indice, pagina) {
   const rev = item.review || {};
   const positivo = typeof rev.positive === 'string' ? rev.positive.trim() : '';
   const negativo = typeof rev.negative === 'string' ? rev.negative.trim() : '';
@@ -104,7 +104,7 @@ function parsearResena(item, indice) {
   const fecha = item.reviewed_date ? item.reviewed_date.split(' ')[0] : new Date().toISOString().split('T')[0];
 
   return {
-    id: item.id || `live-${indice}`,
+    id: item.id || `live-${pagina}-${indice}`,
     autor,
     fecha,
     calificacion: item.score !== undefined ? Number(item.score) : 5.0,
@@ -145,54 +145,97 @@ export default async function handler(peticion, respuesta) {
 
   // consulta oficial: language=en + score_asc para priorizar calificaciones bajas en ingles
   const urlConIdioma = `${URL_STAYAPI}?hotel_id=${encodeURIComponent(config.hotelId)}&language=en&sort=score_asc&page=1&per_page=25`;
-  // si no hay resenas en ingles con el filtro de la api, reintentar sin el parametro y filtrar localmente
+  // Si StayAPI no encuentra coincidencias con el filtro de idioma, reintentar y filtrar localmente.
   const urlSinIdioma = `${URL_STAYAPI}?hotel_id=${encodeURIComponent(config.hotelId)}&sort=score_asc&page=1&per_page=25`;
 
-  async function consultarStayApi(url) {
-    const resp = await fetch(url, {
+  async function consultarStayApi(url, pagina) {
+    const urlPaginada = new URL(url);
+    urlPaginada.searchParams.set('page', String(pagina));
+
+    const resp = await fetch(urlPaginada.toString(), {
       method: 'GET',
       headers: { 'x-api-key': claveApi, 'Content-Type': 'application/json' }
     });
-    if (!resp.ok) {
-      const cuerpo = await resp.text().catch(() => '');
-      throw new Error(`StayAPI HTTP ${resp.status}: ${cuerpo.substring(0, 120)}`);
+
+    let json;
+    try {
+      json = await resp.json();
+    } catch (error) {
+      if (!resp.ok) {
+        throw new Error(`StayAPI HTTP ${resp.status}: respuesta no válida`);
+      }
+      throw new Error(`StayAPI HTTP ${resp.status}: la respuesta no contiene JSON válido`);
     }
-    const json = await resp.json();
-    return json?.data?.reviews || [];
+
+    if (!resp.ok) {
+      if (json?.error_code === 'NO_MATCHING_REVIEWS') {
+        return { items: [], haySiguientePagina: false };
+      }
+      const detalle = json?.detail || json?.title || `HTTP ${resp.status}`;
+      const codigo = json?.error_code ? ` (${json.error_code})` : '';
+      throw new Error(`StayAPI ${detalle}${codigo}`);
+    }
+
+    if (json?.error_code === 'NO_MATCHING_REVIEWS') {
+      return { items: [], haySiguientePagina: false };
+    }
+    if (!Array.isArray(json?.data?.reviews)) {
+      throw new Error('StayAPI devolvió una respuesta sin el arreglo data.reviews');
+    }
+
+    return {
+      items: json.data.reviews,
+      haySiguientePagina: json?.data?.pagination?.has_next_page === true
+    };
   }
 
   function esIngles(r) {
-    const lang = (r.review?.language || '').toLowerCase().trim();
-    // Si no viene idioma, se conserva; si viene, acepta "en", "en-us", "en-gb", etc.
-    return !lang || lang.split('-')[0] === 'en';
+    const lang = typeof r.review?.language === 'string'
+      ? r.review.language.toLowerCase().trim().replace(/_/g, '-')
+      : '';
+    return lang === 'en' || lang.startsWith('en-');
   }
 
-  function procesarItems(items) {
+  function procesarItems(items, pagina) {
     return items
       .filter(esIngles)
-      .map((r, i) => parsearResena(r, i))
+      .map((r, i) => parsearResena(r, i, pagina))
       .filter(r => r.texto && r.texto.trim().length > 5);
+  }
+
+  async function obtenerResenasEnIngles(url) {
+    const resenas = [];
+    const idsVistos = new Set();
+    let pagina = 1;
+    let haySiguientePagina = true;
+
+    while (haySiguientePagina && resenas.length < 7) {
+      const resultado = await consultarStayApi(url, pagina);
+      for (const resena of procesarItems(resultado.items, pagina)) {
+        if (!idsVistos.has(resena.id)) {
+          idsVistos.add(resena.id);
+          resenas.push(resena);
+        }
+      }
+      haySiguientePagina = resultado.haySiguientePagina;
+      pagina += 1;
+    }
+
+    return resenas;
   }
 
   try {
     // intento 1: con language=en nativo en la api
-    let items = await consultarStayApi(urlConIdioma);
-    let soloIngles = procesarItems(items);
+    let soloIngles = await obtenerResenasEnIngles(urlConIdioma);
 
     // intento 2: si no devolvio nada utilizable en ingles, reintentar sin filtro de idioma
     if (!soloIngles.length) {
-      items = await consultarStayApi(urlSinIdioma);
-      soloIngles = procesarItems(items);
+      soloIngles = await obtenerResenasEnIngles(urlSinIdioma);
     }
 
     if (soloIngles.length > 0) {
       soloIngles.sort((a, b) => a.calificacion - b.calificacion);
-
-      // seleccionar: 5 de menor calificacion + 2 de mayor para contraste
-      const criticas = soloIngles.slice(0, 5);
-      const positivas = soloIngles.slice(-2).filter(r => !criticas.includes(r));
-      const seleccion = [...criticas, ...positivas];
-      seleccion.sort((a, b) => a.calificacion - b.calificacion);
+      const seleccion = soloIngles.slice(0, 7);
 
       return respuesta.status(200).json({
         origen: 'stayapi_live',
