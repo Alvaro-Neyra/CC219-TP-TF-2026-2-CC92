@@ -37,6 +37,8 @@ class AplicacionAnalisis {
 
       this.configurarBotonesEjemplo();
       this.configurarFormularioAnalisis();
+      this.configurarPestanasModo();
+      this.configurarMonitoreoHotel();
       this.inicializarGraficos();
       this.inicializarLucideIconos();
       this.mostrarEstadoCarga(false);
@@ -227,6 +229,218 @@ class AplicacionAnalisis {
       chip.textContent = `${item.termino} (${item.impacto > 0 ? '+' : ''}${item.impacto})`;
       contenedorXai.appendChild(chip);
     });
+  }
+
+  // configura la alternancia de pestañas entre analizador individual y monitoreo hotel
+  configurarPestanasModo() {
+    const pestanaIndividual = document.getElementById('pestanaIndividual');
+    const pestanaHotel = document.getElementById('pestanaHotelEnVivo');
+    const vistaIndividual = document.getElementById('vistaIndividual');
+    const vistaHotel = document.getElementById('vistaHotelEnVivo');
+
+    if (!pestanaIndividual || !pestanaHotel || !vistaIndividual || !vistaHotel) return;
+
+    pestanaIndividual.addEventListener('click', () => {
+      pestanaIndividual.classList.add('activa');
+      pestanaHotel.classList.remove('activa');
+      vistaIndividual.style.display = 'block';
+      vistaHotel.style.display = 'none';
+    });
+
+    pestanaHotel.addEventListener('click', () => {
+      pestanaHotel.classList.add('activa');
+      pestanaIndividual.classList.remove('activa');
+      vistaIndividual.style.display = 'none';
+      vistaHotel.style.display = 'block';
+
+      // si la lista esta vacia, disparar primera consulta automatica
+      const lista = document.getElementById('contenedorListaResenasHotel');
+      if (lista && lista.children.length === 0) {
+        this.consultarResenasHotel();
+      }
+    });
+  }
+
+  // configura el selector de hotel y boton de consulta stayapi
+  configurarMonitoreoHotel() {
+    const botonConsultar = document.getElementById('botonConsultarHotel');
+    if (botonConsultar) {
+      botonConsultar.addEventListener('click', () => {
+        this.consultarResenasHotel();
+      });
+    }
+  }
+
+  // consulta endpoint serverless stayapi y clasifica lote con el modelo
+  async consultarResenasHotel() {
+    const selectorHotel = document.getElementById('selectorHotel');
+    const estadoCarga = document.getElementById('estadoCargaHotel');
+    const resumenHotel = document.getElementById('resumenHotel');
+    const hotelSeleccionado = selectorHotel ? selectorHotel.value : 'marriott-lima';
+
+    try {
+      if (estadoCarga) estadoCarga.style.display = 'block';
+      if (resumenHotel) resumenHotel.style.display = 'none';
+
+      const respuesta = await fetch(`/api/resenas?hotel=${encodeURIComponent(hotelSeleccionado)}`);
+      if (!respuesta.ok) {
+        throw new Error(`error en endpoint serverless (${respuesta.status})`);
+      }
+
+      const datos = await respuesta.json();
+      this.procesarLoteResenasHotel(datos);
+    } catch (error) {
+      console.warn('error al consultar api, recurriendo a modo offline:', error);
+      // fallback con resenas representativas de respaldo locales
+      this.procesarLoteResenasHotel({
+        hotel: hotelSeleccionado,
+        nombreHotel: selectorHotel ? selectorHotel.options[selectorHotel.selectedIndex].text : 'Hotel Booking.com',
+        origen: 'contingencia_local',
+        aviso: 'Servicio en contingencia local. Configure STAYAPI_KEY en Vercel para sincronización en tiempo real.',
+        resenas: [
+          {
+            id: 'contingencia-1',
+            autor: 'Viajero Booking',
+            fecha: '2026-11-20',
+            calificacion: 9.0,
+            titulo: 'Very good stay',
+            texto: 'The room was very clean and comfortable. Breakfast was great and location in Miraflores is walking distance to the beach.'
+          },
+          {
+            id: 'contingencia-2',
+            autor: 'Huésped Internacional',
+            fecha: '2026-11-18',
+            calificacion: 4.0,
+            titulo: 'Terrible noise and dirty bathroom',
+            texto: 'The air conditioning was loud and bathroom floor was dirty. Front desk staff was unhelpful when we asked for help.'
+          }
+        ]
+      });
+    } finally {
+      if (estadoCarga) estadoCarga.style.display = 'none';
+      if (resumenHotel) resumenHotel.style.display = 'block';
+      this.inicializarLucideIconos();
+    }
+  }
+
+  // clasifica cada resena recibida y actualiza los kpis agregados
+  procesarLoteResenasHotel(datosHotel) {
+    const contenedorLista = document.getElementById('contenedorListaResenasHotel');
+    const kpiTotal = document.getElementById('kpiTotalHotel');
+    const kpiAprobacion = document.getElementById('kpiAprobacionHotel');
+    const kpiCriticos = document.getElementById('kpiCriticosHotel');
+    const kpiAreaCritica = document.getElementById('kpiAreaCriticaHotel');
+    const avisoOrigen = document.getElementById('avisoOrigenDatos');
+
+    if (!contenedorLista) return;
+    contenedorLista.innerHTML = '';
+
+    if (avisoOrigen) {
+      avisoOrigen.textContent = datosHotel.aviso || `Fuente: ${datosHotel.origen === 'stayapi_live' ? 'StayAPI (En Vivo Booking.com)' : 'Catálogo representativo validado'}. Hotel: ${datosHotel.nombreHotel || datosHotel.hotel}`;
+    }
+
+    const resenas = datosHotel.resenas || [];
+    let contadorPositivos = 0;
+    let contadorCriticos = 0;
+    const conteoAspectosQuejas = { habitacion: 0, limpieza: 0, desayuno: 0, personal: 0, ubicacion: 0 };
+
+    resenas.forEach(resena => {
+      // evaluar resena con el pipeline nlp
+      const textoLimpio = this.preprocesador.limpiarTexto(resena.texto);
+      const ngramas = this.preprocesador.obtenerNgramas(textoLimpio);
+      const vectorDisperso = this.clasificador.vectorizarTexto(ngramas.todos);
+      const aspectosDetectados = this.preprocesador.detectarAspectos(
+        textoLimpio,
+        this.datosModelo.patrones_aspectos
+      );
+
+      const resultadoInferencia = this.clasificador.clasificar(vectorDisperso, aspectosDetectados);
+      const polaridadClase = resultadoInferencia.polaridad.claseGanadora;
+      const polaridadConf = resultadoInferencia.polaridad.confianzaPorcentaje;
+      const criticidadNivel = resultadoInferencia.criticidad.claseGanadora === 'Alta'
+        ? 'Alta Prioridad'
+        : (resultadoInferencia.criticidad.claseGanadora === 'Media' ? 'Media Prioridad' : 'Baja Prioridad');
+      const accionTexto = PROTOCOLOS_TRIAJE[resultadoInferencia.criticidad.claseGanadora]?.accion || 'Monitoreo preventivo ordinario.';
+
+      if (polaridadClase === 'Positiva') {
+        contadorPositivos++;
+      }
+      if (resultadoInferencia.criticidad.claseGanadora === 'Alta') {
+        contadorCriticos++;
+      }
+
+      // si es negativa o neutra, contabilizar quejas por departamento
+      if (polaridadClase !== 'Positiva') {
+        Object.keys(aspectosDetectados).forEach(claveAspecto => {
+          if (aspectosDetectados[claveAspecto]) {
+            conteoAspectosQuejas[claveAspecto]++;
+          }
+        });
+      }
+
+      // crear tarjeta html de la resena evaluada
+      const tarjeta = document.createElement('div');
+      tarjeta.className = 'tarjeta-resena-item';
+
+      const esPositiva = polaridadClase === 'Positiva';
+      const colorPolaridad = esPositiva ? 'var(--color-exito)' : 'var(--color-upc-rojo)';
+      const colorCriticidad = resultadoInferencia.criticidad.claseGanadora === 'Alta'
+        ? 'var(--color-upc-rojo)'
+        : (resultadoInferencia.criticidad.claseGanadora === 'Media' ? '#f59e0b' : 'var(--color-exito)');
+
+      const chipsAspectosHtml = Object.keys(aspectosDetectados)
+        .filter(clave => aspectosDetectados[clave])
+        .map(clave => {
+          const infoAspecto = DESCRIPCIONES_ASPECTOS[clave] || { etiqueta: clave };
+          return `<span class="badge-aspecto activo" style="font-size: 0.75rem; padding: 3px 8px;">${infoAspecto.etiqueta || clave}</span>`;
+        }).join('');
+
+      tarjeta.innerHTML = `
+        <div class="encabezado-resena-item">
+          <div>
+            <span class="autor-resena-item">${resena.autor}</span>
+            <span class="meta-resena-item"> &bull; ${resena.fecha} &bull; Puntuación Booking: <strong>${resena.calificacion}/10</strong></span>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <span class="badge-triaje" style="background-color: ${colorPolaridad}15; color: ${colorPolaridad}; font-size: 0.75rem; padding: 3px 10px;">
+              ${polaridadClase} (${polaridadConf}%)
+            </span>
+            <span class="badge-triaje" style="background-color: ${colorCriticidad}15; color: ${colorCriticidad}; font-size: 0.75rem; padding: 3px 10px;">
+              ${criticidadNivel}
+            </span>
+          </div>
+        </div>
+        ${resena.titulo ? `<div style="font-weight: 600; margin-bottom: 6px; font-size: 0.95rem;">"${resena.titulo}"</div>` : ''}
+        <div class="texto-resena-item">${resena.texto}</div>
+        <div class="pie-resena-item">
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            ${chipsAspectosHtml || '<span style="font-size: 0.8rem; color: #94a3b8;">Sin departamento operativo asignado</span>'}
+          </div>
+          <div style="font-size: 0.8rem; color: var(--color-texto-secundario); font-style: italic;">
+            Protocolo: ${accionTexto}
+          </div>
+        </div>
+      `;
+
+      contenedorLista.appendChild(tarjeta);
+    });
+
+    // actualizar kpis agregados del hotel
+    if (kpiTotal) kpiTotal.textContent = resenas.length;
+    const porcentajeAprobacion = resenas.length > 0 ? Math.round((contadorPositivos / resenas.length) * 100) : 0;
+    if (kpiAprobacion) kpiAprobacion.textContent = `${porcentajeAprobacion}%`;
+    if (kpiCriticos) kpiCriticos.textContent = contadorCriticos;
+
+    // determinar el area mas afectada
+    let maxQuejas = -1;
+    let departamentoCritico = 'Ninguno';
+    Object.keys(conteoAspectosQuejas).forEach(dep => {
+      if (conteoAspectosQuejas[dep] > maxQuejas && conteoAspectosQuejas[dep] > 0) {
+        maxQuejas = conteoAspectosQuejas[dep];
+        departamentoCritico = DESCRIPCIONES_ASPECTOS[dep]?.etiqueta || dep;
+      }
+    });
+    if (kpiAreaCritica) kpiAreaCritica.textContent = departamentoCritico;
   }
 
   // inicializa las tres graficas comparativas y estadisticas de la landing

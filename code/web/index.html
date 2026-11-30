@@ -195,66 +195,132 @@
         </div>
 
         <div class="caja-analizador">
-          <!-- selector de casos de prueba -->
-          <div class="barra-ejemplos">
-            <span>Cargar reseña de prueba:</span>
-            <div id="contenedorEjemplos" class="contenedor-botones-ejemplo"></div>
-          </div>
-
-          <!-- entrada de texto -->
-          <textarea
-            id="textoResena"
-            class="area-texto-resena"
-            placeholder="Escriba aquí la reseña del huésped en inglés (p. ej.: The room was dirty and the staff was rude at reception...)"
-          ></textarea>
-
-          <div class="fila-accion-analisis">
-            <button id="botonAnalizar" class="boton-principal">
-              <i data-lucide="zap" style="width: 18px; height: 18px;"></i>
-              Analizar Reseña con el Modelo
+          <!-- selector de modo: analisis individual vs monitoreo de hotel en vivo -->
+          <div class="selector-pestanas-analizador">
+            <button id="pestanaIndividual" class="boton-pestana activa">
+              <i data-lucide="edit-3" style="width: 18px; height: 18px;"></i>
+              Analizador de Texto Individual
+            </button>
+            <button id="pestanaHotelEnVivo" class="boton-pestana">
+              <i data-lucide="hotel" style="width: 18px; height: 18px;"></i>
+              Monitoreo de Hotel en Vivo (StayAPI / Booking.com)
             </button>
           </div>
 
-          <!-- panel de resultados analiticos -->
-          <div class="panel-resultados">
-            <div class="panel-titulo-resultados">
-              <i data-lucide="activity" style="color: var(--color-upc-rojo);"></i>
-              Diagnóstico y Protocolo de Triaje Operativo
+          <!-- vista 1: analizador individual -->
+          <div id="vistaIndividual">
+            <!-- selector de casos de prueba -->
+            <div class="barra-ejemplos">
+              <span>Cargar reseña de prueba:</span>
+              <div id="contenedorEjemplos" class="contenedor-botones-ejemplo"></div>
             </div>
 
-            <div class="grilla-tres-columnas">
-              <!-- tarjeta polaridad -->
-              <div class="tarjeta-metrica">
-                <div class="metrica-encabezado">1. Polaridad Emocional</div>
-                <div id="valorPolaridad" class="metrica-valor-grande">-</div>
-                <div id="confianzaPolaridad" class="metrica-subtexto">-</div>
-                <div class="barra-progreso-contenedor">
-                  <div id="barraPolaridad" class="barra-progreso-llenado"></div>
+            <!-- entrada de texto -->
+            <textarea
+              id="textoResena"
+              class="area-texto-resena"
+              placeholder="Escriba aquí la reseña del huésped en inglés (p. ej.: The room was dirty and the staff was rude at reception...)"
+            ></textarea>
+
+            <div class="fila-accion-analisis">
+              <button id="botonAnalizar" class="boton-principal">
+                <i data-lucide="zap" style="width: 18px; height: 18px;"></i>
+                Analizar Reseña con el Modelo
+              </button>
+            </div>
+
+            <!-- panel de resultados analiticos -->
+            <div class="panel-resultados">
+              <div class="panel-titulo-resultados">
+                <i data-lucide="activity" style="color: var(--color-upc-rojo);"></i>
+                Diagnóstico y Protocolo de Triaje Operativo
+              </div>
+
+              <div class="grilla-tres-columnas">
+                <!-- tarjeta polaridad -->
+                <div class="tarjeta-metrica">
+                  <div class="metrica-encabezado">1. Polaridad Emocional</div>
+                  <div id="valorPolaridad" class="metrica-valor-grande">-</div>
+                  <div id="confianzaPolaridad" class="metrica-subtexto">-</div>
+                  <div class="barra-progreso-contenedor">
+                    <div id="barraPolaridad" class="barra-progreso-llenado"></div>
+                  </div>
+                </div>
+
+                <!-- tarjeta criticidad -->
+                <div class="tarjeta-metrica">
+                  <div class="metrica-encabezado">2. Nivel de Criticidad</div>
+                  <div id="badgeProtocolo" class="badge-triaje estado-critico-medio">Pendiente</div>
+                  <div id="valorCriticidad" class="metrica-valor-grande">-</div>
+                  <div id="accionCriticidad" class="metrica-subtexto">-</div>
+                </div>
+
+                <!-- tarjeta departamentos -->
+                <div class="tarjeta-metrica" style="grid-column: span 1;">
+                  <div class="metrica-encabezado">3. Dimensiones Operativas</div>
+                  <div id="contenedorAspectos" class="grilla-aspectos" style="margin-top: 6px;"></div>
                 </div>
               </div>
 
-              <!-- tarjeta criticidad -->
-              <div class="tarjeta-metrica">
-                <div class="metrica-encabezado">2. Nivel de Criticidad</div>
-                <div id="badgeProtocolo" class="badge-triaje estado-critico-medio">Pendiente</div>
-                <div id="valorCriticidad" class="metrica-valor-grande">-</div>
-                <div id="accionCriticidad" class="metrica-subtexto">-</div>
-              </div>
-
-              <!-- tarjeta departamentos -->
-              <div class="tarjeta-metrica" style="grid-column: span 1;">
-                <div class="metrica-encabezado">3. Dimensiones Operativas</div>
-                <div id="contenedorAspectos" class="grilla-aspectos" style="margin-top: 6px;"></div>
+              <!-- modulo de explicabilidad xai -->
+              <div class="seccion-xai">
+                <h4>Explicabilidad Paramétrica (Explainable AI - XAI):</h4>
+                <p style="font-size: 0.85rem; color: var(--color-texto-secundario);">
+                  Términos específicos detectados en el texto y su contribución matemática al veredicto del modelo:
+                </p>
+                <div id="contenedorFactoresXai" class="contenedor-chips-xai"></div>
               </div>
             </div>
+          </div>
 
-            <!-- modulo de explicabilidad xai -->
-            <div class="seccion-xai">
-              <h4>Explicabilidad Paramétrica (Explainable AI - XAI):</h4>
-              <p style="font-size: 0.85rem; color: var(--color-texto-secundario);">
-                Términos específicos detectados en el texto y su contribución matemática al veredicto del modelo:
-              </p>
-              <div id="contenedorFactoresXai" class="contenedor-chips-xai"></div>
+          <!-- vista 2: monitoreo de hotel en vivo mediante stayapi -->
+          <div id="vistaHotelEnVivo" style="display: none;">
+            <div class="barra-seleccion-hotel">
+              <div class="control-hotel-grupo">
+                <label for="selectorHotel" style="font-weight: 600; font-size: 0.9rem;">Seleccionar Hotel:</label>
+                <select id="selectorHotel" class="select-hotel">
+                  <option value="marriott-lima">JW Marriott Hotel Lima (Miraflores)</option>
+                  <option value="hilton-miraflores">Hilton Lima Miraflores (Av. La Paz)</option>
+                  <option value="radisson-san-isidro">Radisson Hotel San Isidro (Financiero)</option>
+                </select>
+              </div>
+
+              <button id="botonConsultarHotel" class="boton-principal">
+                <i data-lucide="refresh-cw" style="width: 18px; height: 18px;"></i>
+                Consultar Reseñas y Analizar en Lote
+              </button>
+            </div>
+
+            <div id="estadoCargaHotel" style="display: none; text-align: center; padding: 30px;">
+              <div class="icono-giratorio" style="display: inline-block; width: 32px; height: 32px; border: 3px solid #e2e8f0; border-top-color: var(--color-upc-rojo); border-radius: 50%; animation: rotar 0.8s linear infinite;"></div>
+              <p style="margin-top: 10px; color: var(--color-texto-secundario); font-size: 0.9rem;">Conectando con StayAPI / Booking.com y clasificando opiniones con el modelo...</p>
+            </div>
+
+            <!-- resumen analitico del hotel -->
+            <div id="resumenHotel" style="display: none;">
+              <div class="tarjeta-resumen-hotel">
+                <div class="tarjeta-kpi-hotel">
+                  <div class="kpi-etiqueta">Total Reseñas Evaluadas</div>
+                  <div id="kpiTotalHotel" class="kpi-valor">0</div>
+                </div>
+                <div class="tarjeta-kpi-hotel">
+                  <div class="kpi-etiqueta">Índice de Aprobación</div>
+                  <div id="kpiAprobacionHotel" class="kpi-valor" style="color: var(--color-exito);">0%</div>
+                </div>
+                <div class="tarjeta-kpi-hotel">
+                  <div class="kpi-etiqueta">Incidentes Alta Prioridad</div>
+                  <div id="kpiCriticosHotel" class="kpi-valor" style="color: var(--color-upc-rojo);">0</div>
+                </div>
+                <div class="tarjeta-kpi-hotel">
+                  <div class="kpi-etiqueta">Área con Más Alertas</div>
+                  <div id="kpiAreaCriticaHotel" class="kpi-valor" style="font-size: 1.4rem;">-</div>
+                </div>
+              </div>
+
+              <div id="avisoOrigenDatos" style="margin-bottom: 20px; font-size: 0.85rem; color: var(--color-texto-secundario); background: #f8fafc; padding: 10px 14px; border-radius: 6px; border-left: 3px solid var(--color-primario);"></div>
+
+              <h4 style="margin-bottom: 16px; font-size: 1.1rem;">Reseñas Evaluadas con Clasificación Automática:</h4>
+              <div id="contenedorListaResenasHotel" class="grilla-resenas-hotel"></div>
             </div>
           </div>
         </div>
